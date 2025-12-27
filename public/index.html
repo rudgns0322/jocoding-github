@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket 스위치 컨트롤</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 500px;
+            width: 100%;
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 30px;
+            font-size: 28px;
+        }
+
+        .status {
+            text-align: center;
+            padding: 10px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .switch-group {
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+        }
+
+        .switch-label {
+            display: block;
+            font-size: 18px;
+            font-weight: 600;
+            color: #555;
+            margin-bottom: 15px;
+        }
+
+        .switch-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 80px;
+            height: 40px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 40px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 32px;
+            width: 32px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background-color: #4CAF50;
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(40px);
+        }
+
+        .switch-status {
+            font-size: 16px;
+            font-weight: 600;
+            min-width: 60px;
+            text-align: right;
+        }
+
+        .switch-status.open {
+            color: #4CAF50;
+        }
+
+        .switch-status.closed {
+            color: #f44336;
+        }
+
+        .log-container {
+            margin-top: 30px;
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 20px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .log-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #555;
+            margin-bottom: 10px;
+        }
+
+        .log-entry {
+            padding: 8px;
+            margin-bottom: 5px;
+            background: white;
+            border-radius: 5px;
+            font-size: 14px;
+            color: #666;
+        }
+
+        .log-entry.sent {
+            border-left: 4px solid #2196F3;
+        }
+
+        .log-entry.received {
+            border-left: 4px solid #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔌 WebSocket 스위치 컨트롤</h1>
+        
+        <div id="status" class="status disconnected">
+            연결 안됨
+        </div>
+
+        <div class="switch-group">
+            <label class="switch-label">스위치 1</label>
+            <div class="switch-container">
+                <label class="switch">
+                    <input type="checkbox" id="switch1">
+                    <span class="slider"></span>
+                </label>
+                <span id="status1" class="switch-status closed">닫힌</span>
+            </div>
+        </div>
+
+        <div class="switch-group">
+            <label class="switch-label">스위치 2</label>
+            <div class="switch-container">
+                <label class="switch">
+                    <input type="checkbox" id="switch2">
+                    <span class="slider"></span>
+                </label>
+                <span id="status2" class="switch-status closed">닫힌</span>
+            </div>
+        </div>
+
+        <div class="log-container">
+            <div class="log-title">📋 메시지 로그</div>
+            <div id="logs"></div>
+        </div>
+    </div>
+
+    <script>
+        let ws;
+        const statusDiv = document.getElementById('status');
+        const switch1 = document.getElementById('switch1');
+        const switch2 = document.getElementById('switch2');
+        const status1 = document.getElementById('status1');
+        const status2 = document.getElementById('status2');
+        const logsDiv = document.getElementById('logs');
+
+        function connectWebSocket() {
+            ws = new WebSocket('ws://localhost:3000');
+
+            ws.onopen = () => {
+                console.log('WebSocket 연결됨');
+                statusDiv.textContent = '연결됨 ✓';
+                statusDiv.className = 'status connected';
+                addLog('WebSocket 서버에 연결되었습니다', 'received');
+            };
+
+            ws.onmessage = (event) => {
+                console.log('서버로부터 메시지:', event.data);
+                addLog(`서버: ${event.data}`, 'received');
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket 에러:', error);
+                addLog('연결 에러 발생', 'received');
+            };
+
+            ws.onclose = () => {
+                console.log('WebSocket 연결 종료');
+                statusDiv.textContent = '연결 안됨 ✗';
+                statusDiv.className = 'status disconnected';
+                addLog('서버 연결이 종료되었습니다', 'received');
+                
+                // 5초 후 재연결 시도
+                setTimeout(connectWebSocket, 5000);
+            };
+        }
+
+        function sendMessage(switchNum, state) {
+            const message = `스위치 ${switchNum}: ${state}`;
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(message);
+                addLog(`전송: ${message}`, 'sent');
+            } else {
+                addLog('서버에 연결되지 않았습니다', 'sent');
+            }
+        }
+
+        function addLog(message, type) {
+            const logEntry = document.createElement('div');
+            logEntry.className = `log-entry ${type}`;
+            const timestamp = new Date().toLocaleTimeString('ko-KR');
+            logEntry.textContent = `[${timestamp}] ${message}`;
+            logsDiv.insertBefore(logEntry, logsDiv.firstChild);
+            
+            // 최대 20개의 로그만 유지
+            while (logsDiv.children.length > 20) {
+                logsDiv.removeChild(logsDiv.lastChild);
+            }
+        }
+
+        switch1.addEventListener('change', (e) => {
+            const state = e.target.checked ? '열기' : '닫기';
+            status1.textContent = e.target.checked ? '열린' : '닫힌';
+            status1.className = e.target.checked ? 'switch-status open' : 'switch-status closed';
+            sendMessage(1, state);
+        });
+
+        switch2.addEventListener('change', (e) => {
+            const state = e.target.checked ? '열기' : '닫기';
+            status2.textContent = e.target.checked ? '열린' : '닫힌';
+            status2.className = e.target.checked ? 'switch-status open' : 'switch-status closed';
+            sendMessage(2, state);
+        });
+
+        // 페이지 로드 시 WebSocket 연결
+        connectWebSocket();
+    </script>
+</body>
+</html>
+
